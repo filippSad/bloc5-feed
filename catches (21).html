@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Заловы</title>
+<link rel="apple-touch-icon" href="icon-catches.png">
+<meta name="apple-mobile-web-app-title" content="Заловы">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #fff;
+    font-family: -apple-system, system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: #111;
+    padding: 0 16px 40px;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .sticky-top {
+    position: sticky;
+    top: 0;
+    background: #fff;
+    z-index: 20;
+    padding-top: 16px;
+  }
+  h1 { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+
+  .bloc-tabs { display: flex; border-bottom: 2px solid #111; }
+  .bloc-tab {
+    font-family: inherit; font-size: 15px; font-weight: 600;
+    padding: 9px 20px; cursor: pointer; color: #777;
+    border: none; background: none;
+    border-bottom: 3px solid transparent; margin-bottom: -2px;
+  }
+  .bloc-tab.active { color: #111; border-bottom-color: #111; }
+
+  .thead-row, .data-row {
+    display: grid;
+    grid-template-columns: 0.9fr 0.9fr 1.2fr 1.3fr;
+    column-gap: 6px;
+    align-items: baseline;
+  }
+  .thead-row { padding: 8px 0 6px; border-bottom: 1px solid #ccc; background: #fff; }
+  .thead-row span { font-size: 12px; color: #555; line-height: 1.2; }
+  .thead-row span:nth-child(n+2), .data-row span:nth-child(n+2) { text-align: right; }
+
+  .bloc-panel { display: none; }
+  .bloc-panel.active { display: block; }
+
+  .status { font-size: 14px; color: #666; padding: 10px 0; }
+  .status:empty { display: none; }
+  .status.err { color: #B3261E; }
+
+  .date-head {
+    margin-top: 12px;
+    padding: 4px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: #444;
+  }
+
+  .data-row { padding: 7px 0; border-bottom: 1px solid #eee; }
+  .data-row span { font-size: 17px; white-space: nowrap; }
+  .data-row span:nth-child(3) { font-weight: 600; }
+  .group-end { border-bottom: 1px solid #ccc; }
+
+  .pos { color: #0B7A4F; }
+  .neg { color: #B3261E; }
+  .neu { color: #888; }
+
+  .footer { margin-top: 20px; font-size: 13px; color: #777; border-top: 1px solid #eee; padding-top: 10px; }
+
+  @media (max-width: 360px) {
+    body { padding: 0 10px 32px; }
+    .data-row span { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="sticky-top">
+  <h1>Контрольные заловы</h1>
+  <div class="bloc-tabs">
+    <button class="bloc-tab active" onclick="switchBloc('b5')">Блок 5</button>
+    <button class="bloc-tab" onclick="switchBloc('b6')">Блок 6</button>
+  </div>
+  <div class="thead-row">
+    <span>Пруд</span>
+    <span>Шт/кг</span>
+    <span>Масса 1&nbsp;шт, г</span>
+    <span>Прирост г/сут</span>
+  </div>
+</div>
+
+<div class="bloc-panel active" id="bloc-b5">
+  <div class="status" id="b5-status">загрузка...</div>
+  <div id="b5-rows"></div>
+  <div class="footer" id="b5-footer"></div>
+</div>
+
+<div class="bloc-panel" id="bloc-b6">
+  <div class="status" id="b6-status">загрузка...</div>
+  <div id="b6-rows"></div>
+  <div class="footer" id="b6-footer"></div>
+</div>
+
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbz7MVgaXjxVBc42D6yGMReykkFH_l7NOmPnnib3TIQyR8JPfPAUinJg0WrYrDdO5L8b/exec';
+const CFG = {
+  b5: { ponds: ['1','2','3','4','5','6','ДС-1','ДС-2'] },
+ b6: { ponds: ['1','2','3','4','5','1s','2s','3s','4s'] },
+};
+
+function switchBloc(id) {
+  document.querySelectorAll('.bloc-tab').forEach((t,i) => t.classList.toggle('active', ['b5','b6'][i]===id));
+  document.querySelectorAll('.bloc-panel').forEach(p => p.classList.toggle('active', p.id==='bloc-'+id));
+}
+
+function parseNum(v) {
+  if (v === null || v === undefined || v === '') return null;
+  return parseFloat(String(v).trim().replace(/^0+(\d)/, '$1'));
+}
+
+function jsonp(params) {
+  return new Promise(resolve => {
+    const cb = 'cb_'+Date.now()+'_'+Math.random().toString(36).slice(2);
+    const s = document.createElement('script');
+    const t = setTimeout(() => { cleanup(); resolve(null); }, 12000);
+    function cleanup() { clearTimeout(t); delete window[cb]; s.parentNode && s.parentNode.removeChild(s); }
+    window[cb] = d => { cleanup(); resolve(d); };
+    s.onerror = () => { cleanup(); resolve(null); };
+    s.src = API+'?'+Object.entries({...params,callback:cb}).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+    document.head.appendChild(s);
+  });
+}
+
+function processRows(raw, ponds) {
+  const dateOrder = [], dateMap = {};
+  raw.forEach(row => {
+    const date = String(row[0]).trim();
+    const day  = parseInt(row[1]) || 0;
+    const prud = String(row[2]).trim();
+    const shtkg = parseNum(row[3]);
+    const mass  = parseNum(row[4]);
+    if (!date || !prud) return;
+    if (!dateMap[date]) { dateMap[date] = { day, ponds: {} }; dateOrder.push(date); }
+    dateMap[date].ponds[prud] = { shtkg, mass };
+  });
+
+  // Для каждого пруда запоминаем индекс первой даты с данными
+  const pondFirstDate = {};
+  ponds.forEach(p => {
+    const idx = dateOrder.findIndex(date => {
+      const e = dateMap[date].ponds[p];
+      return e != null && (e.mass != null || e.shtkg != null);
+    });
+    if (idx !== -1) pondFirstDate[p] = idx;
+  });
+
+  const activePonds = ponds.filter(p => pondFirstDate[p] !== undefined);
+
+  const dynamics = {};
+  activePonds.forEach(p => {
+    let prevDay = null, prevMass = null;
+    dateOrder.forEach(date => {
+      const entry = dateMap[date]?.ponds[p];
+      const mass = entry?.mass ?? null;
+      const day  = dateMap[date]?.day ?? null;
+      if (mass !== null && prevMass !== null && day !== null && prevDay !== null && day !== prevDay)
+        dynamics[date+'_'+p] = (mass - prevMass) / (day - prevDay);
+      if (mass !== null) { prevMass = mass; prevDay = day; }
+    });
+  });
+  return { dateOrder, dateMap, dynamics, activePonds, pondFirstDate };
+}
+
+function renderRows(bloc, dateOrder, dateMap, dynamics, activePonds, pondFirstDate) {
+  const container = document.getElementById(bloc+'-rows');
+  container.innerHTML = '';
+  dateOrder.forEach((date, di) => {
+    const { day, ponds: pondData } = dateMap[date];
+    // пруды которые уже появились к этой дате
+    const visiblePonds = activePonds.filter(p => pondFirstDate[p] <= di);
+    if (visiblePonds.length === 0) return;
+    visiblePonds.forEach((p, pi) => {
+      const entry = pondData[p];
+      const div = document.createElement('div');
+      div.className = 'data-row' + (pi === visiblePonds.length-1 && di < dateOrder.length-1 ? ' group-end' : '');
+      if (pi === 0) {
+        const h = document.createElement('div');
+        h.className = 'date-head';
+        h.textContent = date+' · день '+day;
+        container.appendChild(h);
+      }
+      const s2 = document.createElement('span'); s2.textContent = p; div.appendChild(s2);
+      const s3 = document.createElement('span'); s3.textContent = entry?.shtkg != null ? entry.shtkg : '—'; div.appendChild(s3);
+      const s4 = document.createElement('span'); s4.textContent = entry?.mass != null ? entry.mass.toFixed(2) : '—'; div.appendChild(s4);
+      const s5 = document.createElement('span');
+      const dyn = dynamics[date+'_'+p];
+      if (dyn !== undefined) {
+        s5.textContent = (dyn >= 0 ? '+' : '') + dyn.toFixed(2) + ' г';
+        s5.className = dyn > 0 ? 'pos' : dyn < 0 ? 'neg' : 'neu';
+      } else { s5.textContent = '—'; s5.className = 'neu'; }
+      div.appendChild(s5);
+      container.appendChild(div);
+    });
+  });
+}
+
+async function load(bloc) {
+  const raw = await jsonp({ bloc });
+  const st = document.getElementById(bloc+'-status');
+  if (!raw || raw.length === 0) { st.textContent = 'нет данных'; st.className = 'status err'; return; }
+  const { dateOrder, dateMap, dynamics, activePonds, pondFirstDate } = processRows(raw, CFG[bloc].ponds);
+  if (dateOrder.length === 0) { st.textContent = 'таблица пустая'; st.className = 'status err'; return; }
+  st.textContent = '';
+  renderRows(bloc, dateOrder, dateMap, dynamics, activePonds, pondFirstDate);
+  const last = dateOrder[dateOrder.length-1];
+  document.getElementById(bloc+'-footer').textContent =
+    (bloc==='b5'?'Блок 5':'Блок 6')+'  ·  последний залов: '+last+' (день '+dateMap[last].day+')';
+}
+
+load('b5');
+load('b6');
+</script>
+</body>
+</html>
